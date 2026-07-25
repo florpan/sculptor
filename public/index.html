@@ -1,0 +1,981 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sculptor</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='6' y='6' width='20' height='20' rx='4' transform='rotate(45 16 16)' fill='%23da7756'/%3E%3C/svg%3E">
+<script>
+  // Apply a saved theme choice before first paint, so a dark-theme user never
+  // sees a white flash. "system" means no attribute — the media query decides.
+  (() => {
+    const t = localStorage.getItem("sculptor-theme");
+    if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+  })();
+</script>
+<style>
+  /* Warm stone. Light is the default; dark is the same identity in charcoal
+     rather than the usual blue-slate, so the two themes read as one product. */
+  :root {
+    --bg: #faf9f7;      --rail-bg: #f6f3ee; --panel: #ffffff;   --panel-2: #f3f0ea;
+    --border: #e5e0d7;  --text: #211f1c;    --muted: #6f6a60;
+    --accent: #c25f38;  --accent-soft: #f7e7de;
+    --green: #2f7d5d;   --blue: #2f6fa8;    --amber: #9a6d16;
+    --count-bg: rgba(0,0,0,.06);
+    --shadow: 0 1px 2px rgba(35,30,25,.05), 0 4px 12px rgba(35,30,25,.05);
+    --shadow-lift: 0 2px 4px rgba(35,30,25,.06), 0 8px 22px rgba(35,30,25,.09);
+  }
+
+  /* Theme switching: the OS preference decides unless data-theme overrides it.
+     The dark token block therefore appears twice — once for "OS says dark and
+     the user hasn't forced light", once for "user forced dark". Keep the two
+     copies identical. */
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #161513;    --rail-bg: #1a1917; --panel: #1f1d1a;   --panel-2: #292623;
+      --border: #3a352e; --text: #f2ebe2;   --muted: #b6a28e;
+      --accent: #e08250; --accent-soft: #472b1a;
+      --green: #5cc492; --blue: #77aede;    --amber: #e2a44e;
+      --count-bg: rgba(255,255,255,.09);
+      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 4px 14px rgba(0,0,0,.3);
+      --shadow-lift: 0 2px 5px rgba(0,0,0,.45), 0 10px 26px rgba(0,0,0,.4);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #161513;    --rail-bg: #1a1917; --panel: #1f1d1a;   --panel-2: #292623;
+    --border: #3a352e; --text: #f2ebe2;   --muted: #b6a28e;
+    --accent: #e08250; --accent-soft: #472b1a;
+    --green: #5cc492; --blue: #77aede;    --amber: #e2a44e;
+    --count-bg: rgba(255,255,255,.09);
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 4px 14px rgba(0,0,0,.3);
+    --shadow-lift: 0 2px 5px rgba(0,0,0,.45), 0 10px 26px rgba(0,0,0,.4);
+  }
+
+  /* Fonts live in tokens so a user theme (.sculptor/theme.css) can restyle
+     typography by overriding two variables instead of hunting selectors. */
+  :root {
+    --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.6 var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  code, pre, .mono { font-family: var(--font-mono); }
+  ::selection { background: var(--accent-soft); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+  }
+
+  * { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+  *::-webkit-scrollbar { width: 10px; height: 10px; }
+  *::-webkit-scrollbar-thumb {
+    background: var(--border); border-radius: 5px;
+    border: 2px solid transparent; background-clip: padding-box;
+  }
+  *::-webkit-scrollbar-track { background: transparent; }
+
+  /* ---------- shell ---------- */
+  .shell { display: grid; grid-template-columns: 232px 1fr; height: 100vh; }
+  @media (max-width: 760px) { .shell { grid-template-columns: 1fr; } .rail { display: none; } }
+
+  .rail {
+    background: var(--rail-bg); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .brand { padding: 20px 18px 16px; }
+  .brand h1 {
+    margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -.01em;
+    display: flex; align-items: center; gap: 9px;
+  }
+  .brand h1::before {
+    content: ""; width: 10px; height: 10px; border-radius: 2px;
+    background: var(--accent); transform: rotate(45deg); flex: none;
+  }
+  .brand .path {
+    margin-top: 6px; font-size: 12.5px; color: var(--muted);
+    word-break: break-all; line-height: 1.45;
+  }
+
+  nav { padding: 8px 12px; overflow-y: auto; flex: 1; }
+  .nav-item {
+    display: flex; align-items: center; gap: 9px; width: 100%;
+    padding: 9px 12px; margin-bottom: 1px; border: 0; border-radius: 8px;
+    background: transparent; color: var(--muted); font: inherit; font-size: 14.5px;
+    text-align: left; cursor: pointer;
+  }
+  .nav-item:hover { background: var(--panel-2); color: var(--text); }
+  .nav-item.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .nav-item .count {
+    margin-left: auto; font-size: 12.5px; font-variant-numeric: tabular-nums;
+    color: var(--muted); opacity: .9;
+  }
+  .nav-item.active .count { color: var(--accent); }
+  .nav-item .dot { display: none; }
+  .nav-item.empty-section { opacity: .55; }
+
+  .rail-foot {
+    padding: 14px; border-top: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .theme-switch {
+    display: flex; gap: 2px; padding: 2px; border-radius: 8px;
+    background: var(--panel-2); border: 1px solid var(--border);
+  }
+  .theme-switch button {
+    flex: 1; border: 0; background: transparent; color: var(--muted);
+    font: inherit; font-size: 12.5px; padding: 4px 0; border-radius: 6px; cursor: pointer;
+  }
+  .theme-switch button:hover { color: var(--text); }
+  .theme-switch button.on {
+    background: var(--panel); color: var(--text); font-weight: 600; box-shadow: var(--shadow);
+  }
+  .live { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); }
+  .live .pulse {
+    width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex: none;
+    transition: background .2s, box-shadow .2s;
+  }
+  .live.on .pulse { background: var(--green); }
+  .live.flash .pulse { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+
+  /* ---------- main ---------- */
+  main { overflow-y: auto; }
+  .topbar {
+    position: sticky; top: 0; z-index: 5;
+    background: color-mix(in srgb, var(--bg) 85%, transparent);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 32px; display: flex; gap: 12px; align-items: center;
+  }
+  .search {
+    flex: 1; max-width: 480px; padding: 9px 14px; border-radius: 9px;
+    border: 1px solid var(--border); background: var(--panel); color: var(--text);
+    font: inherit; font-size: 14.5px;
+  }
+  .search::placeholder { color: var(--muted); }
+  .search:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+  .btn {
+    padding: 9px 16px; border-radius: 9px; border: 1px solid var(--border);
+    background: var(--panel); color: var(--text); font: inherit; font-size: 14px;
+    font-weight: 550; cursor: pointer; white-space: nowrap;
+  }
+  .btn:hover { background: var(--panel-2); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { filter: brightness(1.07); }
+
+  .content { padding: 28px 32px 96px; max-width: 860px; }
+  .section-head { margin: 0 0 6px; font-size: 25px; font-weight: 700; letter-spacing: -.02em; }
+  .section-sub { margin: 0 0 24px; color: var(--muted); font-size: 14.5px; }
+  .group-label {
+    margin: 34px 0 12px; font-size: 12px; font-weight: 700; letter-spacing: .08em;
+    text-transform: uppercase; color: var(--muted);
+  }
+  .group-label:first-child { margin-top: 0; }
+
+  /* ---------- cards ----------
+     Flat at rest — a hairline is container enough. Color is reserved for
+     meaning: status badges, link states, the open card's accent edge. */
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 11px;
+    margin-bottom: 10px; overflow: hidden;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .card:hover { border-color: color-mix(in srgb, var(--muted) 42%, var(--border)); }
+  .card.open {
+    border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+    box-shadow: var(--shadow-lift);
+  }
+  .card-head { padding: 15px 18px; cursor: pointer; display: flex; gap: 12px; align-items: flex-start; }
+  .card-main { min-width: 0; flex: 1; }
+  .card-title { font-weight: 620; font-size: 16px; letter-spacing: -.01em; overflow-wrap: anywhere; }
+  .card-desc {
+    color: var(--muted); font-size: 14px; margin-top: 4px; line-height: 1.55;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .card-meta {
+    display: flex; flex-wrap: wrap; gap: 5px 14px; margin-top: 9px;
+    font-size: 13px; color: var(--muted); align-items: center;
+  }
+  /* Meta is text, not boxes. Only classed chips — where color carries meaning —
+     become badges. */
+  .chip { white-space: nowrap; }
+  .chip.accent, .chip.green, .chip.blue, .chip.amber {
+    padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  }
+  .chip.accent { color: var(--accent); background: var(--accent-soft); }
+  .chip.green  { color: var(--green);  background: color-mix(in srgb, var(--green) 13%, transparent); }
+  .chip.blue   { color: var(--blue);   background: color-mix(in srgb, var(--blue) 13%, transparent); }
+  .chip.amber  { color: var(--amber);  background: color-mix(in srgb, var(--amber) 15%, transparent); }
+  .chip.dead   { text-decoration: line-through; opacity: .65; }
+  .caret { color: var(--muted); flex: none; margin-top: 3px; transition: transform .15s; }
+  .card.open .caret { transform: rotate(90deg); }
+
+  .card-body { display: none; padding: 6px 20px 20px; border-top: 1px solid var(--border); margin-top: -1px; }
+  .card.open .card-body { display: block; }
+  .card-path {
+    font-size: 12.5px; color: var(--muted); margin: 14px 0 0; padding-top: 12px;
+    border-top: 1px solid var(--border); word-break: break-all;
+  }
+
+  /* ---------- markdown ---------- */
+  .md { font-size: 15px; line-height: 1.7; overflow-wrap: anywhere; }
+  .md h1, .md h2, .md h3, .md h4 { margin: 22px 0 9px; line-height: 1.3; letter-spacing: -.015em; font-weight: 680; }
+  .md h1 { font-size: 20px; } .md h2 { font-size: 18px; }
+  .md h3 { font-size: 16.5px; } .md h4 { font-size: 15px; color: var(--muted); }
+  .md > *:first-child { margin-top: 6px; }
+  .md p { margin: 10px 0; }
+  .md ul, .md ol { margin: 10px 0; padding-left: 24px; }
+  .md li { margin: 4px 0; }
+  .md code {
+    background: var(--panel-2); padding: 1.5px 6px; border-radius: 4px;
+    font-size: 13.5px; border: 1px solid var(--border);
+  }
+  .md pre {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 9px;
+    padding: 14px 16px; overflow-x: auto; margin: 14px 0;
+  }
+  .md pre code { background: none; border: 0; padding: 0; font-size: 13.5px; }
+  .md blockquote {
+    margin: 14px 0; padding: 2px 16px; border-left: 3px solid var(--accent); color: var(--muted);
+  }
+  .md a { color: var(--accent); }
+  .md hr { border: 0; border-top: 1px solid var(--border); margin: 20px 0; }
+  .md table { border-collapse: collapse; margin: 14px 0; font-size: 13.5px; width: auto; min-width: 100%; }
+  /* The .md `overflow-wrap: anywhere` would otherwise split short header words
+     mid-letter; cells wrap on word boundaries and the wrapper scrolls instead. */
+  .md th, .md td {
+    border: 1px solid var(--border); padding: 7px 12px; text-align: left;
+    vertical-align: top; overflow-wrap: normal; word-break: normal;
+  }
+  .md th { background: var(--panel-2); font-weight: 600; }
+  .md-scroll { overflow-x: auto; }
+  .wikilink {
+    padding: 1px 7px; border-radius: 5px; font-size: 13.5px;
+    border: 1px solid transparent; white-space: nowrap;
+  }
+  /* Another memory in this project. */
+  .wikilink.internal { color: var(--accent); background: var(--accent-soft); cursor: pointer; }
+  .wikilink.internal:hover { border-color: var(--accent); }
+  /* A file in a declared linkRoot — owned by some other system. */
+  .wikilink.external {
+    color: var(--blue); background: transparent; border-color: var(--blue);
+    border-style: dashed; cursor: pointer;
+  }
+  .wikilink.external:hover { background: var(--panel-2); border-style: solid; }
+  .wikilink.external .root {
+    font-weight: 700; font-size: 12px; letter-spacing: .04em; opacity: .8;
+  }
+  /* Found nowhere — now genuinely broken. */
+  .wikilink.unresolved {
+    color: var(--muted); background: var(--panel-2); text-decoration: line-through;
+  }
+
+  /* ---------- linked document viewer ---------- */
+  /* Must be scoped to [open]: an unscoped `#doc-viewer { display: flex }` beats
+     the UA's `dialog:not([open]) { display: none }` on specificity, so close()
+     would clear the open attribute while the dialog stayed on screen. */
+  #doc-viewer[open] { display: flex; flex-direction: column; }
+  #doc-viewer { width: min(760px, 94vw); max-height: 86vh; }
+  #doc-viewer .dv-head {
+    padding: 14px 18px; border-bottom: 1px solid var(--border);
+    display: flex; gap: 10px; align-items: center; flex: none;
+  }
+  #doc-viewer .dv-title { min-width: 0; flex: 1; }
+  #doc-viewer .dv-title h2 {
+    margin: 0; font-size: 17px; font-weight: 680; overflow-wrap: anywhere;
+  }
+  #doc-viewer .dv-title .dv-path {
+    font-size: 12.5px; color: var(--muted); margin-top: 3px; word-break: break-all;
+  }
+  #doc-viewer .dv-body { padding: 4px 22px 22px; overflow-y: auto; }
+  #doc-viewer .dv-foot {
+    padding: 10px 18px; border-top: 1px solid var(--border); flex: none;
+    font-size: 12.5px; color: var(--muted);
+  }
+  .btn.icon { padding: 6px 11px; font-size: 16px; line-height: 1; }
+
+  /* ---------- empty / composer ---------- */
+  .empty { text-align: center; padding: 72px 20px; color: var(--muted); }
+  .empty::before {
+    content: ""; display: block; width: 11px; height: 11px; margin: 0 auto 18px;
+    background: var(--muted); opacity: .35; border-radius: 2px; transform: rotate(45deg);
+  }
+  .empty strong { display: block; color: var(--text); font-size: 16px; font-weight: 620; margin-bottom: 6px; }
+  .empty p { margin: 0 auto; font-size: 14px; max-width: 48ch; line-height: 1.6; }
+
+  dialog {
+    border: 1px solid var(--border); border-radius: 13px; padding: 0;
+    background: var(--panel); color: var(--text); width: min(580px, 92vw);
+    box-shadow: 0 16px 48px rgba(0,0,0,.25);
+  }
+  dialog::backdrop { background: rgba(12,10,8,.5); }
+  .dlg-head { padding: 18px 20px 0; }
+  .dlg-head h2 { margin: 0; font-size: 17px; font-weight: 680; }
+  .dlg-head p { margin: 5px 0 0; font-size: 13.5px; color: var(--muted); line-height: 1.55; }
+  .dlg-body { padding: 16px 20px; display: grid; gap: 11px; }
+  .dlg-body input, .dlg-body textarea {
+    width: 100%; padding: 10px 13px; border-radius: 9px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--text); font: inherit; font-size: 14.5px;
+  }
+  .dlg-body textarea { min-height: 170px; resize: vertical; line-height: 1.6; }
+  .dlg-body input:focus, .dlg-body textarea:focus {
+    outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent;
+  }
+  .dlg-foot { padding: 12px 20px 18px; display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+  .dlg-foot .hint { margin-right: auto; font-size: 12.5px; color: var(--muted); }
+
+  .warnings {
+    background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 10px;
+    padding: 12px 16px; margin-bottom: 18px; font-size: 13.5px; color: var(--accent);
+  }
+  .warnings ul { margin: 6px 0 0; padding-left: 18px; }
+  .truncation { margin-top: 16px; font-size: 13px; color: var(--muted); font-style: italic; }
+</style>
+<!-- Optional user theme: <project>/.sculptor/theme.css, served by the backend
+     (empty when absent). Loaded last so its overrides win. Restyle everything
+     by redefining the :root tokens — colors, fonts, shadows. -->
+<link rel="stylesheet" href="/theme.css">
+</head>
+<body>
+
+<div class="shell">
+  <aside class="rail">
+    <div class="brand">
+      <h1 id="project-name">Sculptor</h1>
+      <div class="path mono" id="project-path"></div>
+    </div>
+    <nav id="nav"></nav>
+    <div class="rail-foot">
+      <div class="theme-switch" id="theme-switch" role="group" aria-label="Theme">
+        <button data-set="system" title="Follow the system theme">Auto</button>
+        <button data-set="light" title="Always light">Light</button>
+        <button data-set="dark" title="Always dark">Dark</button>
+      </div>
+      <div class="live" id="live"><span class="pulse"></span><span id="live-text">connecting…</span></div>
+    </div>
+  </aside>
+
+  <main>
+    <div class="topbar">
+      <input class="search" id="search" type="search" placeholder="Search everything…  ( / )" autocomplete="off">
+      <button class="btn primary" id="add-note">Add note</button>
+    </div>
+    <div class="content" id="content"></div>
+  </main>
+</div>
+
+<dialog id="doc-viewer">
+  <div class="dv-head">
+    <button class="btn icon" id="dv-back" title="Back" hidden>‹</button>
+    <div class="dv-title">
+      <h2 id="dv-title"></h2>
+      <div class="dv-path mono" id="dv-path"></div>
+    </div>
+    <button class="btn" id="dv-close">Close</button>
+  </div>
+  <div class="dv-body md" id="dv-body"></div>
+  <div class="dv-foot" id="dv-foot"></div>
+</dialog>
+
+<dialog id="note-dialog">
+  <form method="dialog">
+    <div class="dlg-head">
+      <h2>New note</h2>
+      <p>Saved to <span class="mono">.sculptor/notes/</span>. Nothing happens automatically — ask Claude to read your notes when you want them acted on.</p>
+    </div>
+    <div class="dlg-body">
+      <input id="note-title" placeholder="Title" autocomplete="off">
+      <textarea id="note-body" placeholder="What's on your mind? Markdown works."></textarea>
+    </div>
+    <div class="dlg-foot">
+      <span class="hint">Ctrl+Enter to save</span>
+      <button class="btn" value="cancel">Cancel</button>
+      <button class="btn primary" value="save">Save note</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+"use strict";
+
+// ---------------------------------------------------------------------------
+// Minimal markdown renderer.
+//
+// Self-contained on purpose: the page must work with no network access, so
+// pulling a library from a CDN is not an option. Everything is HTML-escaped
+// before any transform runs, so file contents can never inject markup.
+// ---------------------------------------------------------------------------
+
+const BLOCK_OPEN = "%%SCULPTORBLOCK";
+const BLOCK_CLOSE = "%%";
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => (
+    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
+  ));
+}
+
+function renderMarkdown(src, links, root) {
+  if (!src) return "";
+  const blocks = [];
+  const stash = (html) => {
+    blocks.push(html);
+    return BLOCK_OPEN + (blocks.length - 1) + BLOCK_CLOSE;
+  };
+
+  let text = escapeHtml(src);
+
+  // Fenced code first, so nothing inside it is processed further.
+  text = text.replace(/```[\w-]*\r?\n([\s\S]*?)```/g, (_, code) =>
+    stash(`<pre><code>${code.replace(/\n$/, "")}</code></pre>`)
+  );
+
+  // Tables: header row, separator row, then body rows.
+  text = text.replace(
+    /^\|(.+)\|[ \t]*\r?\n\|[ \t:|-]+\|[ \t]*\r?\n((?:\|.*\|[ \t]*\r?\n?)*)/gm,
+    (_, head, body) => {
+      const cells = (row) => row.replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+      const th = cells(head).map((c) => `<th>${inline(c, links, root)}</th>`).join("");
+      const rows = body.trimEnd().split(/\r?\n/).filter(Boolean)
+        .map((r) => `<tr>${cells(r).map((c) => `<td>${inline(c, links, root)}</td>`).join("")}</tr>`)
+        .join("");
+      return stash(
+        `<div class="md-scroll"><table><thead><tr>${th}</tr></thead><tbody>${rows}</tbody></table></div>`
+      );
+    }
+  );
+
+  const isPlaceholder = (s) =>
+    s.startsWith(BLOCK_OPEN) && s.endsWith(BLOCK_CLOSE) && /^\d+$/.test(
+      s.slice(BLOCK_OPEN.length, -BLOCK_CLOSE.length)
+    );
+
+  const out = [];
+  let list = null;
+  let para = [];   // consecutive plain lines
+  let quote = [];  // consecutive "> " lines
+
+  // Markdown joins consecutive non-blank lines into a single paragraph. These
+  // documents are routinely hard-wrapped at 80 columns, so emitting one <p> per
+  // physical line would shred every paragraph into a ragged column.
+  const flushPara = () => {
+    if (para.length) { out.push(`<p>${inline(para.join(" "), links, root)}</p>`); para = []; }
+  };
+  const flushQuote = () => {
+    if (quote.length) { out.push(`<blockquote>${inline(quote.join(" "), links, root)}</blockquote>`); quote = []; }
+  };
+  const closeList = () => { if (list) { out.push(`</${list}>`); list = null; } };
+  const flushAll = () => { flushPara(); flushQuote(); closeList(); };
+
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trimEnd();
+    const trimmed = line.trim();
+
+    if (isPlaceholder(trimmed)) { flushAll(); out.push(trimmed); continue; }
+    if (!trimmed) { flushAll(); continue; }
+
+    let m;
+    if ((m = /^(#{1,6})\s+(.*)$/.exec(trimmed))) {
+      flushAll();
+      const level = Math.min(m[1].length, 4);
+      out.push(`<h${level}>${inline(m[2], links, root)}</h${level}>`);
+    } else if (/^([-*_])\s*\1\s*\1[\s\-*_]*$/.test(trimmed)) {
+      flushAll();
+      out.push("<hr>");
+    } else if ((m = /^>\s?(.*)$/.exec(trimmed))) {
+      flushPara(); closeList();
+      quote.push(m[1]);
+    } else if ((m = /^[-*+]\s+(.*)$/.exec(trimmed))) {
+      flushPara(); flushQuote();
+      if (list !== "ul") { closeList(); out.push("<ul>"); list = "ul"; }
+      out.push(`<li>${inline(m[1], links, root)}</li>`);
+    } else if ((m = /^\d+[.)]\s+(.*)$/.exec(trimmed))) {
+      flushPara(); flushQuote();
+      if (list !== "ol") { closeList(); out.push("<ol>"); list = "ol"; }
+      out.push(`<li>${inline(m[1], links, root)}</li>`);
+    } else if (list && !para.length && /^\s{2,}\S/.test(line)) {
+      // A wrapped continuation of the list item above it.
+      out[out.length - 1] = out[out.length - 1]
+        .replace(/<\/li>$/, " " + inline(trimmed, links, root) + "</li>");
+    } else {
+      flushQuote(); closeList();
+      para.push(trimmed);
+    }
+  }
+  flushAll();
+
+  return out.join("\n").replace(
+    new RegExp(BLOCK_OPEN + "(\\d+)" + BLOCK_CLOSE, "g"),
+    (_, i) => blocks[+i]
+  );
+}
+
+/** Markup for one resolved link, shared by both link syntaxes. */
+function linkSpan(name, label, links) {
+  const link = (links || []).find((l) => l.name === name);
+  const status = link ? link.status : "unresolved";
+  if (status === "unresolved") return `<span class="wikilink unresolved">${label}</span>`;
+  const prefix = status === "external" ? `<span class="root">${link.root}:</span>` : "";
+  const title = link.path ? ` title="${link.path}"` : "";
+  return `<span class="wikilink ${status}" data-link="${name}" data-root="${link.root || ""}"` +
+    ` data-status="${status}"${title}>${prefix}${label}</span>`;
+}
+
+function inline(s, links, root) {
+  return s
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    // External links carry their root as a prefix, so it's obvious at a glance
+    // which links leave the memory system and which system owns them.
+    .replace(/\[\[([^\]]+)\]\]/g, (_, raw) => linkSpan(raw.trim(), raw.trim(), links))
+    // Inside a link root, `[text](sibling.md)` is a reference to a neighbouring
+    // document, not a URL. Left as an anchor it would navigate out of Sculptor.
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (whole, text, href) => {
+      if (root && /^[^\\/:#?]+\.md$/i.test(href)) {
+        return linkSpan(href.replace(/\.md$/i, ""), text, links);
+      }
+      return `<a href="${href}" target="_blank" rel="noreferrer">${text}</a>`;
+    })
+    // Non-greedy rather than [^*]+, so bold survives nested emphasis:
+    // `**outer *inner* outer**` must not be defeated by the inner markers.
+    .replace(/\*\*([\s\S]+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[\s(])\*([^*\n]+)\*/g, "$1<em>$2</em>")
+    .replace(/(^|[\s(])_([^_\n]+)_/g, "$1<em>$2</em>");
+}
+
+// ---------------------------------------------------------------------------
+// Sections
+// ---------------------------------------------------------------------------
+
+function firstLine(body) {
+  if (!body) return "";
+  const line = body.split(/\r?\n/)
+    .map((l) => l.trim().replace(/^>\s*/, ""))  // a leading quote marker is noise in a preview
+    .find((l) => l && !l.startsWith("#") && !l.startsWith("---") && !l.startsWith("|"));
+  return line ? line.replace(/[*`_]/g, "").slice(0, 180) : "";
+}
+
+function relTime(iso) {
+  if (!iso) return "";
+  const then = new Date(iso).getTime();
+  if (!then) return "";
+  const mins = Math.round((Date.now() - then) / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return mins + "m ago";
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return hrs + "h ago";
+  const days = Math.round(hrs / 24);
+  if (days < 30) return days + "d ago";
+  return new Date(then).toISOString().slice(0, 10);
+}
+
+const SECTIONS = [
+  {
+    id: "memories", label: "Memories", color: "var(--blue)",
+    sub: "Facts Claude has remembered about this project.",
+    empty: ["No memories yet", "Ask Claude to remember something and it will appear here."],
+    items: (s) => s.memories,
+    card: (m) => ({
+      title: m.name, desc: m.description, body: m.body, path: m.path, links: m.links,
+      chips: [
+        { text: m.type, cls: m.type === "unknown" ? "" : "accent" },
+        m.originSessionId ? { text: "session " + m.originSessionId.slice(0, 8) } : null,
+        ...m.links.map((l) => ({
+          text: "→ " + (l.status === "external" ? l.root + ":" : "") + l.name,
+          cls: { internal: "", external: "blue", unresolved: "dead" }[l.status],
+        })),
+      ],
+      search: [m.name, m.description, m.body, m.type],
+    }),
+  },
+  {
+    id: "todos", label: "Todos", color: "var(--green)",
+    sub: "Tasks from every session that has run in this project.",
+    empty: ["No todos", "Claude's task list for this project is empty."],
+    items: (s) => s.todos,
+    card: (t) => ({
+      title: t.subject, desc: t.description, body: "", path: "",
+      chips: [
+        { text: t.status.replace("_", " "),
+          cls: { in_progress: "amber", completed: "green", pending: "blue" }[t.status] || "" },
+        { text: "#" + t.id },
+        t.blockedBy.length ? { text: "blocked by " + t.blockedBy.join(", "), cls: "dead" } : null,
+        t.sessionSummary ? { text: t.sessionSummary.slice(0, 40) }
+                         : { text: "session " + t.sessionId.slice(0, 8) },
+      ],
+      search: [t.subject, t.description, t.status],
+    }),
+  },
+  {
+    id: "plans", label: "Plans", color: "var(--amber)",
+    sub: "Plan-mode output attributed to this project.",
+    empty: [
+      "No plans for this project",
+      "Plans live in one shared directory under generated filenames, so they only appear here once they carry a sculptor: frontmatter block.",
+    ],
+    items: (s) => s.plans,
+    card: (p) => ({
+      title: p.title, desc: firstLine(p.body), body: p.body, path: p.path,
+      chips: [
+        p.created ? { text: String(p.created) } : null,
+        p.sessionId ? { text: "session " + p.sessionId.slice(0, 8) } : null,
+        { text: p.file },
+      ],
+      search: [p.title, p.body, p.file],
+    }),
+  },
+  {
+    id: "docs", label: "Docs", color: "var(--blue)",
+    sub: "Markdown under the project's docs/ directory.",
+    empty: ["No docs", "Nothing in docs/ yet."],
+    items: (s) => s.docs,
+    card: (d) => ({
+      title: d.title, desc: firstLine(d.body), body: d.body, path: d.path,
+      chips: [{ text: d.file }, { text: relTime(d.modified) }],
+      search: [d.title, d.body, d.file],
+    }),
+  },
+  {
+    id: "sessions", label: "Sessions", color: "var(--muted)",
+    sub: "Every conversation that has run in this directory.",
+    empty: ["No sessions", "No transcripts recorded here yet."],
+    items: (s) => s.sessions,
+    limit: 100,
+    card: (s) => ({
+      title: s.summary || firstLine(s.firstPrompt) || "(untitled session)",
+      desc: s.summary ? s.firstPrompt : "", body: "", path: "",
+      chips: [
+        { text: s.sessionId.slice(0, 8) },
+        s.messageCount ? { text: s.messageCount + " msgs" } : null,
+        s.gitBranch ? { text: s.gitBranch } : null,
+        { text: relTime(s.modified) },
+      ],
+      search: [s.summary, s.firstPrompt, s.sessionId],
+    }),
+  },
+  {
+    id: "notes", label: "My notes", color: "var(--accent)",
+    sub: "Yours. Claude reads these when you ask it to — never automatically.",
+    empty: ["No notes yet", "Use Add note to park a thought without interrupting what Claude is doing."],
+    items: (s) => s.notes,
+    card: (n) => ({
+      title: n.title, desc: firstLine(n.body), body: n.body, path: n.path,
+      chips: [{ text: relTime(n.created), cls: "accent" }],
+      search: [n.title, n.body],
+    }),
+  },
+];
+
+// ---------------------------------------------------------------------------
+// Rendering
+// ---------------------------------------------------------------------------
+
+let state = null;
+let active = null;
+let query = "";
+const opened = new Set();
+
+const $ = (id) => document.getElementById(id);
+const countOf = (sec) => (sec.items(state) || []).length;
+
+function matches(card) {
+  if (!query) return true;
+  return card.search.filter(Boolean).join(" ").toLowerCase().includes(query);
+}
+
+/** Land on something with content rather than an arbitrary empty panel. */
+function defaultSection() {
+  const populated = SECTIONS.find((s) => countOf(s) > 0);
+  return (populated || SECTIONS[0]).id;
+}
+
+function renderNav() {
+  $("nav").innerHTML = SECTIONS.map((sec) => {
+    const all = sec.items(state) || [];
+    const shown = query ? all.map(sec.card).filter(matches).length : all.length;
+    const cls = [
+      "nav-item",
+      sec.id === active && !query ? "active" : "",
+      shown === 0 ? "empty-section" : "",
+    ].join(" ");
+    return `<button class="${cls}" data-section="${sec.id}">
+      <span>${sec.label}</span>
+      <span class="count">${shown}</span>
+    </button>`;
+  }).join("");
+
+  for (const btn of document.querySelectorAll(".nav-item")) {
+    btn.onclick = () => {
+      active = btn.dataset.section;
+      query = "";
+      $("search").value = "";
+      render();
+    };
+  }
+}
+
+function cardHtml(card, key) {
+  const open = opened.has(key);
+  const chips = card.chips.filter(Boolean)
+    .map((c) => `<span class="chip ${c.cls || ""}">${escapeHtml(c.text)}</span>`).join("");
+  const hasBody = Boolean(card.body || card.path);
+  return `<article class="card ${open ? "open" : ""}" data-key="${escapeHtml(key)}">
+    <div class="card-head">
+      <span class="caret" ${hasBody ? "" : 'style="opacity:.15"'}>${hasBody ? "›" : "•"}</span>
+      <div class="card-main">
+        <div class="card-title">${escapeHtml(card.title || "(untitled)")}</div>
+        ${card.desc ? `<div class="card-desc">${escapeHtml(card.desc)}</div>` : ""}
+        ${chips ? `<div class="card-meta">${chips}</div>` : ""}
+      </div>
+    </div>
+    ${hasBody ? `<div class="card-body">
+      <div class="md">${renderMarkdown(card.body, card.links)}</div>
+      ${card.path ? `<div class="card-path mono">${escapeHtml(card.path)}</div>` : ""}
+    </div>` : ""}
+  </article>`;
+}
+
+function renderSection(sec, items, showHeading) {
+  const cards = items.map((item, i) => {
+    const card = sec.card(item);
+    return { card, key: sec.id + ":" + (card.path || card.title + i) };
+  }).filter(({ card }) => matches(card));
+
+  if (!cards.length) return "";
+  const limit = query ? cards.length : sec.limit || cards.length;
+  const visible = cards.slice(0, limit);
+
+  return (showHeading ? `<div class="group-label">${sec.label} · ${cards.length}</div>` : "")
+    + visible.map(({ card, key }) => cardHtml(card, key)).join("")
+    + (cards.length > visible.length
+      ? `<div class="truncation">Showing ${visible.length} of ${cards.length}. Search to reach the rest.</div>`
+      : "");
+}
+
+function render() {
+  if (!state) return;
+  if (!active) active = defaultSection();
+
+  $("project-name").textContent = state.project.name;
+  $("project-path").textContent = state.project.path;
+  document.title = "Sculptor · " + state.project.name;
+  renderNav();
+
+  const warnings = state.warnings.length
+    ? `<div class="warnings"><strong>Couldn't read everything</strong><ul>${
+        state.warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join("")}</ul></div>`
+    : "";
+
+  if (query) {
+    const body = SECTIONS.map((sec) => renderSection(sec, sec.items(state) || [], true)).join("");
+    $("content").innerHTML = warnings
+      + `<h2 class="section-head">Search</h2>`
+      + `<p class="section-sub">Matches for “${escapeHtml(query)}” across everything.</p>`
+      + (body || `<div class="empty"><strong>No matches</strong><p>Nothing contains “${escapeHtml(query)}”.</p></div>`);
+  } else {
+    const sec = SECTIONS.find((s) => s.id === active) || SECTIONS[0];
+    const body = renderSection(sec, sec.items(state) || [], false);
+    const unattributed = sec.id === "plans" && state.unattributedPlans.length
+      ? `<div class="group-label">Unattributed · ${state.unattributedPlans.length}</div>`
+        + `<p class="section-sub">Plans with no <span class="mono">sculptor:</span> block — these could belong to any project.</p>`
+        + state.unattributedPlans.map((p, i) => cardHtml({
+            title: p.title, desc: firstLine(p.body), body: p.body, path: p.path,
+            chips: [{ text: p.file }, { text: relTime(p.modified) }], search: [],
+          }, "unattr:" + i)).join("")
+      : "";
+
+    $("content").innerHTML = warnings
+      + `<h2 class="section-head">${sec.label}</h2>`
+      + `<p class="section-sub">${sec.sub}</p>`
+      + (body || `<div class="empty"><strong>${sec.empty[0]}</strong><p>${sec.empty[1]}</p></div>`)
+      + unattributed;
+  }
+
+  for (const card of document.querySelectorAll(".card")) {
+    if (!card.querySelector(".card-body")) continue;
+    card.querySelector(".card-head").onclick = () => {
+      const key = card.dataset.key;
+      if (opened.has(key)) opened.delete(key); else opened.add(key);
+      card.classList.toggle("open");
+    };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Data + live updates
+// ---------------------------------------------------------------------------
+
+async function refresh() {
+  const res = await fetch("/api/state");
+  state = await res.json();
+  render();
+}
+
+function flash() {
+  const el = $("live");
+  el.classList.add("flash");
+  setTimeout(() => el.classList.remove("flash"), 700);
+}
+
+function connect() {
+  const es = new EventSource("/api/events");
+  es.onopen = () => {
+    $("live").classList.add("on");
+    $("live-text").textContent = "watching for changes";
+  };
+  es.onmessage = (e) => {
+    if (JSON.parse(e.data).type === "changed") { flash(); refresh(); }
+  };
+  es.onerror = () => {
+    $("live").classList.remove("on");
+    $("live-text").textContent = "reconnecting…";
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Interaction
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Following wikilinks
+//
+// Internal links jump to the memory in place. External links open a viewer over
+// a document owned by another system — read-only, and fetched one at a time so
+// those directories are never indexed. Documents reached this way can carry
+// wikilinks of their own, so the viewer keeps a back stack.
+// ---------------------------------------------------------------------------
+
+const viewer = $("doc-viewer");
+let docStack = [];
+
+const linkKey = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+function showDoc(doc) {
+  $("dv-title").textContent = doc.root + ":" + doc.name;
+  $("dv-path").textContent = doc.path;
+  $("dv-body").innerHTML = renderMarkdown(doc.body, doc.links, doc.root);
+  $("dv-body").scrollTop = 0;
+  $("dv-back").hidden = docStack.length < 2;
+
+  const outbound = doc.links.length;
+  $("dv-foot").textContent = outbound
+    ? `${outbound} outbound link${outbound === 1 ? "" : "s"} · read-only`
+    : "read-only";
+
+  if (!viewer.open) viewer.showModal();
+}
+
+async function openExternal(root, name) {
+  const res = await fetch(`/api/link?root=${encodeURIComponent(root)}&name=${encodeURIComponent(name)}`);
+  if (!res.ok) return;
+  const doc = await res.json();
+  docStack.push(doc);
+  showDoc(doc);
+}
+
+function jumpToMemory(name) {
+  const target = (state.memories || []).find(
+    (m) => linkKey(m.name) === linkKey(name) || linkKey(m.file.replace(/\.md$/, "")) === linkKey(name)
+  );
+  if (!target) return;
+  if (viewer.open) viewer.close();
+  active = "memories";
+  query = "";
+  $("search").value = "";
+  opened.add("memories:" + target.path);
+  render();
+  const card = document.querySelector(`.card[data-key="${CSS.escape("memories:" + target.path)}"]`);
+  if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+// One delegated handler covers links in cards and in the viewer alike.
+document.addEventListener("click", (e) => {
+  const link = e.target.closest(".wikilink[data-status]");
+  if (!link) return;
+  e.stopPropagation();
+  const name = link.dataset.link;
+  if (link.dataset.status === "external") openExternal(link.dataset.root, name);
+  else jumpToMemory(name);
+});
+
+$("dv-close").onclick = () => viewer.close();
+$("dv-back").onclick = () => {
+  docStack.pop();
+  const prev = docStack[docStack.length - 1];
+  if (prev) showDoc(prev); else viewer.close();
+};
+viewer.addEventListener("close", () => { docStack = []; });
+
+$("search").oninput = (e) => { query = e.target.value.trim().toLowerCase(); render(); };
+
+const dialog = $("note-dialog");
+$("add-note").onclick = () => {
+  $("note-title").value = "";
+  $("note-body").value = "";
+  dialog.showModal();
+  $("note-title").focus();
+};
+
+async function saveNote() {
+  const title = $("note-title").value.trim();
+  const body = $("note-body").value.trim();
+  if (!title && !body) return;
+  await fetch("/api/notes", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ title, body }),
+  });
+  active = "notes";
+  query = "";
+  $("search").value = "";
+  await refresh();
+}
+
+dialog.addEventListener("close", () => { if (dialog.returnValue === "save") saveNote(); });
+dialog.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); dialog.close("save"); }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "/" && document.activeElement !== $("search") && !dialog.open) {
+    e.preventDefault();
+    $("search").focus();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Theme: system / light / dark. "System" clears the override and lets the
+// prefers-color-scheme media query decide; the other two pin it. The head
+// script applied any saved choice before first paint — this just keeps the
+// switch in sync and persists changes.
+// ---------------------------------------------------------------------------
+
+const THEME_KEY = "sculptor-theme";
+
+function applyTheme(mode) {
+  if (mode === "light" || mode === "dark") document.documentElement.dataset.theme = mode;
+  else delete document.documentElement.dataset.theme;
+  for (const b of document.querySelectorAll("#theme-switch button")) {
+    b.classList.toggle("on", b.dataset.set === mode);
+  }
+}
+
+applyTheme(localStorage.getItem(THEME_KEY) || "system");
+
+$("theme-switch").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-set]");
+  if (!btn) return;
+  const mode = btn.dataset.set;
+  if (mode === "system") localStorage.removeItem(THEME_KEY);
+  else localStorage.setItem(THEME_KEY, mode);
+  applyTheme(mode);
+});
+
+refresh().then(connect);
+</script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+{
+  "name": "sculptor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A local GUI window into the agent's working files",
+  "scripts": {
+    "start": "bun run src/server.ts",
+    "scan": "bun run src/scan.ts",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.14"
+  },
+  "dependencies": {
+    "yaml": "^2.9.0"
+  }
+}

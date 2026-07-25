@@ -1,0 +1,71 @@
+/**
+ * Per-project configuration: `<project>/.sculptor/config.json`
+ *
+ * Everything here is optional. The only interesting field is `linkRoots`, which
+ * teaches Sculptor where wikilink targets live outside the memory folder without
+ * teaching it anything about the systems that own them.
+ */
+
+import { existsSync, readFileSync } from "node:fs";
+import { isAbsolute, join, resolve } from "node:path";
+
+import { sculptorDir } from "./paths.ts";
+import type { Config, LinkRoot } from "./types.ts";
+
+/**
+ * Normalise the `linkRoots` field into a named, absolute list.
+ *
+ * Accepts either shape:
+ *   { "SPEC": ".specs" }              -> named, preferred
+ *   [".specs"]                       -> name derived from the last path segment
+ *
+ * Relative paths resolve against the project root so a config stays valid when
+ * the repository moves. Roots that don't exist are dropped with a warning rather
+ * than failing the load — a stale entry shouldn't take the whole GUI down.
+ */
+function normaliseLinkRoots(raw: unknown, projectPath: string, warn: (m: string) => void): LinkRoot[] {
+  const entries: [string, string][] =
+    Array.isArray(raw)
+      ? raw.filter((v) => typeof v === "string").map((p: string) => [lastSegment(p), p])
+      : raw && typeof raw === "object"
+        ? Object.entries(raw as Record<string, unknown>)
+            .filter(([, v]) => typeof v === "string")
+            .map(([k, v]) => [k, v as string])
+        : [];
+
+  const roots: LinkRoot[] = [];
+  for (const [name, rawPath] of entries) {
+    const dir = isAbsolute(rawPath) ? resolve(rawPath) : resolve(join(projectPath, rawPath));
+    if (!existsSync(dir)) {
+      warn(`linkRoot "${name}" points at a directory that does not exist: ${dir}`);
+      continue;
+    }
+    roots.push({ name, dir });
+  }
+  return roots;
+}
+
+function lastSegment(p: string): string {
+  const parts = p.split(/[\\/]+/).filter(Boolean);
+  return parts[parts.length - 1] ?? p;
+}
+
+export function loadConfig(projectPath: string): Config {
+  const warnings: string[] = [];
+  const path = join(sculptorDir(projectPath), "config.json");
+
+  let raw: any = {};
+  if (existsSync(path)) {
+    try {
+      raw = JSON.parse(readFileSync(path, "utf8"));
+    } catch (err) {
+      warnings.push(`Ignoring malformed .sculptor/config.json: ${(err as Error).message}`);
+    }
+  }
+
+  return {
+    port: typeof raw.port === "number" ? raw.port : undefined,
+    linkRoots: normaliseLinkRoots(raw.linkRoots, projectPath, (m) => warnings.push(m)),
+    warnings,
+  };
+}

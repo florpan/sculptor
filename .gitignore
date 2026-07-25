@@ -1,0 +1,7 @@
+node_modules/
+# Per-project Sculptor data (notes are personal, config may reference local paths)
+.sculptor/
+# Unrelated local file that predates the repo — not part of Sculptor
+tools.yaml
+# Local tooling artifacts
+.playwright-mcp/
