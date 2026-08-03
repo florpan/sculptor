@@ -66,6 +66,17 @@ export function loadConfig(projectPath: string): Config {
   return {
     port: typeof raw.port === "number" ? raw.port : undefined,
     linkRoots: normaliseLinkRoots(raw.linkRoots, projectPath, (m) => warnings.push(m)),
+    documentRoots: normaliseLinkRoots(raw.documentRoots, projectPath, (m) => warnings.push(m)),
     warnings,
   };
+}
+
+/**
+ * Everything wikilinks may resolve against: linkRoots plus documentRoots
+ * (deduplicated by name, linkRoots winning). A directory promoted to a panel
+ * should not need declaring twice to keep its links working.
+ */
+export function allRoots(config: Config): LinkRoot[] {
+  const seen = new Set(config.linkRoots.map((r) => r.name));
+  return [...config.linkRoots, ...config.documentRoots.filter((r) => !seen.has(r.name))];
 }

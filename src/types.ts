@@ -11,6 +11,12 @@ export interface LinkRoot {
 export interface Config {
   port?: number;
   linkRoots: LinkRoot[];
+  /**
+   * Like linkRoots, but indexed: each entry becomes its own panel in the GUI,
+   * listing every markdown document under the directory. Also participates in
+   * link resolution, so a documentRoot never needs declaring as a linkRoot too.
+   */
+  documentRoots: LinkRoot[];
   warnings: string[];
 }
 
@@ -47,6 +53,8 @@ export interface State {
   scannedAt: string;
   /** Declared link roots, so the UI can explain where external links point. */
   linkRoots: LinkRoot[];
+  /** One entry per documentRoot: a named panel of that directory's documents. */
+  docRoots: { name: string; docs: Doc[] }[];
   memories: Memory[];
   todos: Todo[];
   plans: Plan[];

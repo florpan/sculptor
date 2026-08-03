@@ -12,6 +12,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { basename, join, resolve as resolvePath } from "node:path";
 import { parse as parseYaml } from "yaml";
 
+import { allRoots } from "./config.ts";
 import {
   docsDir,
   memoryDir,
@@ -397,24 +398,29 @@ async function scanPlans(projectPath: string): Promise<{ mine: Plan[]; unattribu
 }
 
 /** Docs: `<project>/docs/**` — every markdown file, recursively. */
-async function scanDocs(projectPath: string): Promise<Doc[]> {
-  const dir = docsDir(projectPath);
+async function scanMarkdownDir(dir: string): Promise<Doc[]> {
   if (!existsSync(dir)) return [];
 
   const docs: Doc[] = [];
   for await (const rel of new Bun.Glob("**/*.md").scan({ cwd: dir, onlyFiles: true })) {
     const path = join(dir, rel);
-    const { body } = splitFrontmatter(await readFile(path, "utf8"));
+    const { data, body } = splitFrontmatter(await readFile(path, "utf8"));
     docs.push({
       file: rel.replace(/\\/g, "/"),
       path,
-      title: titleFrom(body, basename(rel, ".md")),
+      // Frontmatter title first — many docs open with a generic "## Overview"
+      // heading that says nothing about the document.
+      title: String(data.title ?? data.name ?? titleFrom(body, basename(rel, ".md"))),
       body: body.trim(),
       modified: mtime(path),
     });
   }
-  return docs.sort((a, b) => b.modified.localeCompare(a.modified));
+  // Grouped by folder in the UI — alphabetical keeps the grouping stable.
+  return docs.sort((a, b) => a.file.localeCompare(b.file));
 }
+
+/** Docs: `<project>/docs/**` — every markdown file, recursively. */
+const scanDocs = (projectPath: string) => scanMarkdownDir(docsDir(projectPath));
 
 /** Notes: `<project>/.sculptor/notes/*.md` — the only files Sculptor writes. */
 async function scanNotes(projectPath: string): Promise<Note[]> {
@@ -443,14 +449,15 @@ async function scanNotes(projectPath: string): Promise<Note[]> {
 export async function scan(projectPath: string, config: Config): Promise<State> {
   const warnings: string[] = [...config.warnings];
 
-  const ctx = await buildLinkContext(projectPath, config.linkRoots);
+  const ctx = await buildLinkContext(projectPath, allRoots(config));
   const sessions = await scanSessions(projectPath, warnings);
-  const [memories, todos, plans, docs, notes] = await Promise.all([
+  const [memories, todos, plans, docs, notes, docRootDocs] = await Promise.all([
     scanMemories(projectPath, ctx),
     scanTodos(sessions, warnings),
     scanPlans(projectPath),
     scanDocs(projectPath),
     scanNotes(projectPath),
+    Promise.all(config.documentRoots.map((r) => scanMarkdownDir(r.dir))),
   ]);
 
   return {
@@ -462,6 +469,7 @@ export async function scan(projectPath: string, config: Config): Promise<State> 
     },
     scannedAt: new Date().toISOString(),
     linkRoots: config.linkRoots,
+    docRoots: config.documentRoots.map((r, i) => ({ name: r.name, docs: docRootDocs[i]! })),
     memories,
     todos,
     plans: plans.mine,

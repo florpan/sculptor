@@ -36,7 +36,8 @@ Launch it in the background so it keeps running, and tell the user the URL.
 ```json
 {
   "port": 4601,
-  "linkRoots": { "SPEC": ".specs" }
+  "linkRoots": { "SPEC": ".specs" },
+  "documentRoots": { "Specs": ".specs" }
 }
 ```
 
@@ -77,9 +78,16 @@ Clicking an external link opens it read-only in a viewer; links inside *that*
 document resolve the same way, so reference chains stay navigable.
 
 Sculptor knows nothing about the systems owning those directories — it's config data,
-not a code dependency. Roots are **never indexed**: only the individual files a link
-actually names are ever read, so pointing at a directory of thousands of documents
-costs nothing and adds nothing to the panels or to search.
+not a code dependency. linkRoots are **never indexed**: only the individual files a
+link actually names are ever read, so pointing at a directory of thousands of
+documents costs nothing and adds nothing to the panels or to search.
+
+**`documentRoots`** — the opt-in counterpart: same syntax, but each entry becomes its
+own **panel** in the sidebar, listing every markdown document under the directory
+(recursively, grouped by folder, searchable, live-updating). Use a linkRoot when a
+directory should only resolve references; use a documentRoot when it deserves a
+browsable panel. A documentRoot automatically participates in link resolution too —
+no need to declare it under both keys.
 
 ## The two conventions
 
@@ -136,9 +144,10 @@ they apply.
 `<slug>` is the absolute project path with every non-alphanumeric character replaced
 by a dash: `C:\Dev\sculptor` → `C--Dev-sculptor`.
 
-Documents in `linkRoots` are deliberately absent from that table: they are reachable
-by following a link, but they are not a panel and are not searchable. Sculptor shows
-the agent's working files, not every markdown file on the machine.
+Each configured documentRoot adds its own panel after Docs. Documents in plain
+`linkRoots` remain deliberately absent: reachable by following a link, but not a
+panel and not searchable. Sculptor shows the agent's working files plus what the
+user explicitly opts in — not every markdown file on the machine.
 
 Nothing is cached or indexed. Every request rescans from disk, so the view cannot
 drift from what is actually there. A missing directory simply means an empty panel.

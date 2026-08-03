@@ -72,7 +72,8 @@ config file to run several side by side.
 ```json
 {
   "port": 4601,
-  "linkRoots": { "SPEC": ".specs" }
+  "linkRoots": { "SPEC": ".specs" },
+  "documentRoots": { "Specs": ".specs" }
 }
 ```
 
@@ -80,9 +81,16 @@ config file to run several side by side.
 folder. Memories often reference documents owned by other systems (feature specs,
 ADRs); without this they'd render as broken links. Declared roots resolve them —
 prefixed with the root's name (`SPEC:payment-api`), clickable, opening read-only
-in a viewer that follows nested references too. Roots are **never indexed or
+in a viewer that follows nested references too. linkRoots are **never indexed or
 searched**: only the files a link actually names are ever read, so pointing at a
 directory of thousands of documents costs nothing.
+
+**`documentRoots`** is the opt-in counterpart: same syntax, but each entry becomes
+its own **panel** in the sidebar — every markdown file under the directory, listed
+recursively, grouped by folder, searchable, updating live. Use a linkRoot when a
+directory should only resolve references; use a documentRoot when it deserves a
+browsable panel. documentRoots participate in link resolution automatically, so
+nothing needs declaring twice.
 
 **Theming** — `<project>/.sculptor/theme.css` is loaded after the built-in styles.
 The whole design reads from CSS tokens, so most themes are a few variable overrides:

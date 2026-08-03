@@ -176,6 +176,11 @@
     text-transform: uppercase; color: var(--muted);
   }
   .group-label:first-child { margin-top: 0; }
+  /* Folder-path group labels: paths are case-sensitive identifiers, not headings. */
+  .group-label.path {
+    text-transform: none; letter-spacing: 0; font-family: var(--font-mono);
+    font-size: 13px; font-weight: 600;
+  }
 
   /* ---------- cards ----------
      Flat at rest — a hairline is container enough. Color is reserved for
@@ -516,8 +521,12 @@ function renderMarkdown(src, links, root) {
 }
 
 /** Markup for one resolved link, shared by both link syntaxes. */
-function linkSpan(name, label, links) {
-  const link = (links || []).find((l) => l.name === name);
+function linkSpan(name, label, links, fallbackRoot) {
+  let link = (links || []).find((l) => l.name === name);
+  // Documents rendered from inside a root (viewer or a documentRoot panel)
+  // don't get server-resolved links — treat siblings optimistically as
+  // external; a click on a missing target is just a no-op 404.
+  if (!link && fallbackRoot) link = { status: "external", root: fallbackRoot };
   const status = link ? link.status : "unresolved";
   if (status === "unresolved") return `<span class="wikilink unresolved">${label}</span>`;
   const prefix = status === "external" ? `<span class="root">${link.root}:</span>` : "";
@@ -536,7 +545,7 @@ function inline(s, links, root) {
     // document, not a URL. Left as an anchor it would navigate out of Sculptor.
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (whole, text, href) => {
       if (root && /^[^\\/:#?]+\.md$/i.test(href)) {
-        return linkSpan(href.replace(/\.md$/i, ""), text, links);
+        return linkSpan(href.replace(/\.md$/i, ""), text, links, root);
       }
       return `<a href="${href}" target="_blank" rel="noreferrer">${text}</a>`;
     })
@@ -571,6 +580,44 @@ function relTime(iso) {
   const days = Math.round(hrs / 24);
   if (days < 30) return days + "d ago";
   return new Date(then).toISOString().slice(0, 10);
+}
+
+// The folder and filename often say more than the document's own title — so the
+// filename leads (in mono), the h1 demotes to the description, and the folder
+// becomes the group header.
+function docCard(d) {
+  const name = d.file.split("/").pop().replace(/\.md$/i, "");
+  return {
+    title: name, titleClass: "mono",
+    desc: d.title !== name ? d.title : firstLine(d.body),
+    body: d.body, path: d.path,
+    chips: [{ text: relTime(d.modified) }],
+    search: [d.title, d.body, d.file],
+  };
+}
+
+function docFolder(d) {
+  return d.file.includes("/") ? d.file.slice(0, d.file.lastIndexOf("/")) + "/" : "./";
+}
+
+/** A panel for one documentRoot — same rendering as Docs, different source. */
+function docRootSection(rootName) {
+  return {
+    id: "root:" + rootName, label: rootName, color: "var(--amber)",
+    sub: `Documents indexed from the ${rootName} document root.`,
+    empty: ["No documents", "This document root has no markdown files."],
+    items: (s) => (s.docRoots.find((r) => r.name === rootName) || { docs: [] }).docs,
+    groupBy: docFolder,
+    docRoot: rootName,
+    card: (d) => ({ ...docCard(d), root: rootName }),
+  };
+}
+
+/** Static sections plus one panel per configured documentRoot, after Docs. */
+function allSections() {
+  const dyn = state ? (state.docRoots || []).map((r) => docRootSection(r.name)) : [];
+  const idx = SECTIONS.findIndex((s) => s.id === "docs") + 1;
+  return [...SECTIONS.slice(0, idx), ...dyn, ...SECTIONS.slice(idx)];
 }
 
 const SECTIONS = [
@@ -630,14 +677,11 @@ const SECTIONS = [
   },
   {
     id: "docs", label: "Docs", color: "var(--blue)",
-    sub: "Markdown under the project's docs/ directory.",
+    sub: "Markdown under the project's docs/ directory, grouped by folder.",
     empty: ["No docs", "Nothing in docs/ yet."],
     items: (s) => s.docs,
-    card: (d) => ({
-      title: d.title, desc: firstLine(d.body), body: d.body, path: d.path,
-      chips: [{ text: d.file }, { text: relTime(d.modified) }],
-      search: [d.title, d.body, d.file],
-    }),
+    groupBy: docFolder,
+    card: docCard,
   },
   {
     id: "sessions", label: "Sessions", color: "var(--muted)",
@@ -689,12 +733,13 @@ function matches(card) {
 
 /** Land on something with content rather than an arbitrary empty panel. */
 function defaultSection() {
-  const populated = SECTIONS.find((s) => countOf(s) > 0);
-  return (populated || SECTIONS[0]).id;
+  const sections = allSections();
+  const populated = sections.find((s) => countOf(s) > 0);
+  return (populated || sections[0]).id;
 }
 
 function renderNav() {
-  $("nav").innerHTML = SECTIONS.map((sec) => {
+  $("nav").innerHTML = allSections().map((sec) => {
     const all = sec.items(state) || [];
     const shown = query ? all.map(sec.card).filter(matches).length : all.length;
     const cls = [
@@ -727,13 +772,13 @@ function cardHtml(card, key) {
     <div class="card-head">
       <span class="caret" ${hasBody ? "" : 'style="opacity:.15"'}>${hasBody ? "›" : "•"}</span>
       <div class="card-main">
-        <div class="card-title">${escapeHtml(card.title || "(untitled)")}</div>
+        <div class="card-title ${card.titleClass || ""}">${escapeHtml(card.title || "(untitled)")}</div>
         ${card.desc ? `<div class="card-desc">${escapeHtml(card.desc)}</div>` : ""}
         ${chips ? `<div class="card-meta">${chips}</div>` : ""}
       </div>
     </div>
     ${hasBody ? `<div class="card-body">
-      <div class="md">${renderMarkdown(card.body, card.links)}</div>
+      <div class="md">${renderMarkdown(card.body, card.links, card.root)}</div>
       ${card.path ? `<div class="card-path mono">${escapeHtml(card.path)}</div>` : ""}
     </div>` : ""}
   </article>`;
@@ -742,15 +787,34 @@ function cardHtml(card, key) {
 function renderSection(sec, items, showHeading) {
   const cards = items.map((item, i) => {
     const card = sec.card(item);
-    return { card, key: sec.id + ":" + (card.path || card.title + i) };
+    return { card, item, key: sec.id + ":" + (card.path || card.title + i) };
   }).filter(({ card }) => matches(card));
 
   if (!cards.length) return "";
   const limit = query ? cards.length : sec.limit || cards.length;
   const visible = cards.slice(0, limit);
 
+  let body;
+  if (sec.groupBy) {
+    // Group in encounter order — items arrive sorted by path, so folders stay
+    // together and appear alphabetically.
+    const groups = new Map();
+    for (const entry of visible) {
+      const g = sec.groupBy(entry.item);
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(entry);
+    }
+    body = [...groups]
+      .map(([folder, entries]) =>
+        `<div class="group-label path">${escapeHtml(folder)}</div>`
+        + entries.map(({ card, key }) => cardHtml(card, key)).join(""))
+      .join("");
+  } else {
+    body = visible.map(({ card, key }) => cardHtml(card, key)).join("");
+  }
+
   return (showHeading ? `<div class="group-label">${sec.label} · ${cards.length}</div>` : "")
-    + visible.map(({ card, key }) => cardHtml(card, key)).join("")
+    + body
     + (cards.length > visible.length
       ? `<div class="truncation">Showing ${visible.length} of ${cards.length}. Search to reach the rest.</div>`
       : "");
@@ -771,13 +835,14 @@ function render() {
     : "";
 
   if (query) {
-    const body = SECTIONS.map((sec) => renderSection(sec, sec.items(state) || [], true)).join("");
+    const body = allSections().map((sec) => renderSection(sec, sec.items(state) || [], true)).join("");
     $("content").innerHTML = warnings
       + `<h2 class="section-head">Search</h2>`
       + `<p class="section-sub">Matches for “${escapeHtml(query)}” across everything.</p>`
       + (body || `<div class="empty"><strong>No matches</strong><p>Nothing contains “${escapeHtml(query)}”.</p></div>`);
   } else {
-    const sec = SECTIONS.find((s) => s.id === active) || SECTIONS[0];
+    const sections = allSections();
+    const sec = sections.find((s) => s.id === active) || sections[0];
     const body = renderSection(sec, sec.items(state) || [], false);
     const unattributed = sec.id === "plans" && state.unattributedPlans.length
       ? `<div class="group-label">Unattributed · ${state.unattributedPlans.length}</div>`

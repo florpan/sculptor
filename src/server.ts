@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, watch, type FSWatcher } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
-import { loadConfig } from "./config.ts";
+import { allRoots, loadConfig } from "./config.ts";
 import {
   claudeHome,
   docsDir,
@@ -77,8 +77,10 @@ function watchTargets(): string[] {
     notesDir(projectPath),
     docsDir(projectPath),
     sculptorDir(projectPath), // config.json
+    // documentRoots are panels, so they update live like everything else.
+    ...config.documentRoots.map((r) => r.dir),
   ];
-  // Link roots are deliberately absent: they belong to other systems, can be
+  // linkRoots stay deliberately absent: they belong to other systems, can be
   // enormous, and only the individual files a link names are ever read.
 }
 
@@ -180,7 +182,7 @@ const server = Bun.serve({
       const root = url.searchParams.get("root") ?? "";
       const name = url.searchParams.get("name") ?? "";
       config = loadConfig(projectPath);
-      const ctx = await buildLinkContext(projectPath, config.linkRoots);
+      const ctx = await buildLinkContext(projectPath, allRoots(config));
       const doc = await readLinkedDocument(root, name, ctx);
       return doc ? json(doc) : json({ error: `No document "${name}" in root "${root}"` }, 404);
     }
