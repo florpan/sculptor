@@ -43,7 +43,7 @@ import type {
 // ---------------------------------------------------------------------------
 
 /** Split `---\nyaml\n---\nbody` into parsed frontmatter and the remaining body. */
-function splitFrontmatter(text: string): { data: Record<string, any>; body: string } {
+export function splitFrontmatter(text: string): { data: Record<string, any>; body: string } {
   const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
   if (!match) return { data: {}, body: text };
   try {
@@ -59,7 +59,7 @@ function splitFrontmatter(text: string): { data: Record<string, any>; body: stri
 }
 
 /** First markdown heading, else the first non-empty line, else the fallback. */
-function titleFrom(body: string, fallback: string): string {
+export function titleFrom(body: string, fallback: string): string {
   const heading = /^#{1,6}\s+(.+)$/m.exec(body);
   if (heading) return heading[1]!.trim();
   const line = body.split(/\r?\n/).find((l) => l.trim().length > 0);
@@ -67,7 +67,7 @@ function titleFrom(body: string, fallback: string): string {
 }
 
 /** Filenames in a directory, or an empty list if it doesn't exist / isn't readable. */
-async function listFiles(dir: string, ext = ".md"): Promise<string[]> {
+export async function listFiles(dir: string, ext = ".md"): Promise<string[]> {
   if (!existsSync(dir)) return [];
   try {
     const entries = await readdir(dir, { withFileTypes: true });
@@ -79,7 +79,7 @@ async function listFiles(dir: string, ext = ".md"): Promise<string[]> {
   }
 }
 
-function mtime(path: string): string {
+export function mtime(path: string): string {
   try {
     return statSync(path).mtime.toISOString();
   } catch {
@@ -398,7 +398,7 @@ async function scanPlans(projectPath: string): Promise<{ mine: Plan[]; unattribu
 }
 
 /** Docs: `<project>/docs/**` — every markdown file, recursively. */
-async function scanMarkdownDir(dir: string): Promise<Doc[]> {
+export async function scanMarkdownDir(dir: string): Promise<Doc[]> {
   if (!existsSync(dir)) return [];
 
   const docs: Doc[] = [];
@@ -423,7 +423,7 @@ async function scanMarkdownDir(dir: string): Promise<Doc[]> {
 const scanDocs = (projectPath: string) => scanMarkdownDir(docsDir(projectPath));
 
 /** Notes: `<project>/.sculptor/notes/*.md` — the only files Sculptor writes. */
-async function scanNotes(projectPath: string): Promise<Note[]> {
+export async function scanNotes(projectPath: string): Promise<Note[]> {
   const dir = notesDir(projectPath);
   const notes = await Promise.all(
     (await listFiles(dir)).map(async (file): Promise<Note> => {
@@ -467,6 +467,7 @@ export async function scan(projectPath: string, config: Config): Promise<State> 
       name: basename(projectPath) || projectPath,
       hasClaudeDir: existsSync(projectDir(projectPath)),
     },
+    agentMode: "claude",
     scannedAt: new Date().toISOString(),
     linkRoots: config.linkRoots,
     docRoots: config.documentRoots.map((r, i) => ({ name: r.name, docs: docRootDocs[i]! })),

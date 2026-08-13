@@ -9,8 +9,28 @@
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 
-import { sculptorDir } from "./paths.ts";
-import type { Config, LinkRoot } from "./types.ts";
+import { sessionStoreDbPath } from "./copilotPaths.ts";
+import { claudeHome, sculptorDir } from "./paths.ts";
+import type { AgentMode, Config, LinkRoot } from "./types.ts";
+
+/**
+ * Resolve which agent's on-disk conventions to read.
+ *
+ * Precedence: an explicit `.sculptor/config.json` `agentMode` field always
+ * wins (both directories can legitimately exist on one machine if the user
+ * runs both agents). Otherwise probe the filesystem: prefer Copilot mode only
+ * when `~/.copilot/session-store.db` exists and `~/.claude` does not — when
+ * both exist, default to `claude` to keep prior behaviour unchanged for
+ * existing Sculptor users who haven't opted in.
+ */
+function resolveAgentMode(raw: unknown): AgentMode {
+  if (raw === "claude" || raw === "copilot") return raw;
+
+  const hasCopilot = existsSync(sessionStoreDbPath());
+  const hasClaude = existsSync(claudeHome());
+  if (hasCopilot && !hasClaude) return "copilot";
+  return "claude";
+}
 
 /**
  * Normalise the `linkRoots` field into a named, absolute list.
@@ -65,6 +85,7 @@ export function loadConfig(projectPath: string): Config {
 
   return {
     port: typeof raw.port === "number" ? raw.port : undefined,
+    agentMode: resolveAgentMode(raw.agentMode),
     linkRoots: normaliseLinkRoots(raw.linkRoots, projectPath, (m) => warnings.push(m)),
     documentRoots: normaliseLinkRoots(raw.documentRoots, projectPath, (m) => warnings.push(m)),
     warnings,
