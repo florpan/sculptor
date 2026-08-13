@@ -8,8 +8,16 @@ export interface LinkRoot {
   dir: string;
 }
 
+/** Which agent's on-disk conventions to read: `~/.claude` or `~/.copilot`. */
+export type AgentMode = "claude" | "copilot";
+
 export interface Config {
   port?: number;
+  /**
+   * Forces the agent mode instead of auto-detecting it. Set via
+   * `.sculptor/config.json`'s `agentMode` field.
+   */
+  agentMode?: AgentMode;
   linkRoots: LinkRoot[];
   /**
    * Like linkRoots, but indexed: each entry becomes its own panel in the GUI,
@@ -50,6 +58,8 @@ export interface LinkedDocument {
 /** Everything Sculptor knows about one project at one moment. */
 export interface State {
   project: ProjectInfo;
+  /** Which agent's conventions this scan was read with. */
+  agentMode: AgentMode;
   scannedAt: string;
   /** Declared link roots, so the UI can explain where external links point. */
   linkRoots: LinkRoot[];
@@ -69,9 +79,14 @@ export interface State {
 
 export interface ProjectInfo {
   path: string;
+  /** Claude mode only: the path-slug directory name. Empty string in Copilot mode. */
   slug: string;
   name: string;
-  /** False when ~/.claude/projects/<slug> does not exist — no sessions here yet. */
+  /**
+   * Claude mode: false when ~/.claude/projects/<slug> does not exist.
+   * Copilot mode: false when no session's cwd/repository matches this project.
+   * Either way: no sessions recorded here yet.
+   */
   hasClaudeDir: boolean;
 }
 
@@ -136,6 +151,8 @@ export interface SessionSummary {
   gitBranch: string;
   created: string;
   modified: string;
+  /** Copilot mode only: number of checkpoints recorded for this session. */
+  checkpointCount?: number;
 }
 
 /** A note the user wrote: <project>/.sculptor/notes/<file>.md */

@@ -391,7 +391,7 @@
   <form method="dialog">
     <div class="dlg-head">
       <h2>New note</h2>
-      <p>Saved to <span class="mono">.sculptor/notes/</span>. Nothing happens automatically — ask Claude to read your notes when you want them acted on.</p>
+      <p id="note-dialog-sub">Saved to <span class="mono">.sculptor/notes/</span>. Nothing happens automatically — ask Claude to read your notes when you want them acted on.</p>
     </div>
     <div class="dlg-body">
       <input id="note-title" placeholder="Title" autocomplete="off">
@@ -696,6 +696,7 @@ const SECTIONS = [
         { text: s.sessionId.slice(0, 8) },
         s.messageCount ? { text: s.messageCount + " msgs" } : null,
         s.gitBranch ? { text: s.gitBranch } : null,
+        s.checkpointCount ? { text: s.checkpointCount + " checkpoints" } : null,
         { text: relTime(s.modified) },
       ],
       search: [s.summary, s.firstPrompt, s.sessionId],
@@ -722,6 +723,16 @@ let state = null;
 let active = null;
 let query = "";
 const opened = new Set();
+
+/** "Claude" or "Copilot", so panel copy adapts without hardcoding per mode. */
+function agentName() {
+  return state?.agentMode === "copilot" ? "Copilot" : "Claude";
+}
+
+/** Swap the placeholder text's default "Claude" for whichever agent is active. */
+function forAgent(text) {
+  return text.replace(/Claude/g, agentName());
+}
 
 const $ = (id) => document.getElementById(id);
 const countOf = (sec) => (sec.items(state) || []).length;
@@ -855,8 +866,8 @@ function render() {
 
     $("content").innerHTML = warnings
       + `<h2 class="section-head">${sec.label}</h2>`
-      + `<p class="section-sub">${sec.sub}</p>`
-      + (body || `<div class="empty"><strong>${sec.empty[0]}</strong><p>${sec.empty[1]}</p></div>`)
+      + `<p class="section-sub">${forAgent(sec.sub)}</p>`
+      + (body || `<div class="empty"><strong>${forAgent(sec.empty[0])}</strong><p>${forAgent(sec.empty[1])}</p></div>`)
       + unattributed;
   }
 
@@ -877,6 +888,8 @@ function render() {
 async function refresh() {
   const res = await fetch("/api/state");
   state = await res.json();
+  const sub = $("note-dialog-sub");
+  if (sub) sub.textContent = forAgent(sub.textContent);
   render();
 }
 

@@ -1,14 +1,16 @@
 ---
 name: Sculptor
-description: Local GUI window into Claude's working files for a project — memories, todos, plans, docs, sessions, and the user's own notes. USE WHEN sculptor, open sculptor, launch sculptor, show my notes, check my notes, read my notes, what did you remember, show memories, show plans, what's on the todo list, what have we been working on.
+description: Local GUI window into the agent's working files for a project — todos, plans, docs, sessions, and the user's own notes (plus memories, in Claude mode). USE WHEN sculptor, open sculptor, launch sculptor, show my notes, check my notes, read my notes, what did you remember, show memories, show plans, what's on the todo list, what have we been working on.
 ---
 
 # Sculptor
 
-A local, project-scoped GUI that renders Claude Code's working files as they already
-exist on disk, plus one place for the user to park notes.
+A local, project-scoped GUI that renders the calling agent's working files as they
+already exist on disk, plus one place for the user to park notes. It supports two
+**modes** — Claude Code and GitHub Copilot CLI — because the two agents keep
+fundamentally different data on disk; see [Agent modes](#agent-modes) below.
 
-**It is a window, not a workflow.** Read-only over everything Claude owns; read-write
+**It is a window, not a workflow.** Read-only over everything the agent owns; read-write
 only over the user's notes. Nothing is automatic — no hooks, no injection, no lifecycle
 tracking. Keep writing memories, plans and docs exactly as you always have; Sculptor
 just makes them visible.
@@ -36,10 +38,17 @@ Launch it in the background so it keeps running, and tell the user the URL.
 ```json
 {
   "port": 4601,
+  "agentMode": "copilot",
   "linkRoots": { "SPEC": ".specs" },
   "documentRoots": { "Specs": ".specs" }
 }
 ```
+
+**`agentMode`** — `"claude"` or `"copilot"`, forces which agent's on-disk conventions
+to read. Without it, Sculptor auto-detects: Copilot mode only when
+`~/.copilot/session-store.db` exists and `~/.claude` does not; otherwise it defaults
+to Claude mode (kept as the default so existing setups don't change behaviour). Set
+this explicitly if a machine has both agents installed.
 
 **Theming** — the GUI has built-in light and dark palettes with an Auto/Light/Dark
 switch in the sidebar (Auto follows the OS; the choice persists per browser). For a
@@ -91,10 +100,12 @@ no need to declare it under both keys.
 
 ## The two conventions
 
-Only two things are asked of you. Both are cheap, and neither adds a new step to how
-the user works — no need to say "and store it in Sculptor too."
+Only two things are asked of you, and both are Claude-mode-only — Copilot mode has no
+equivalent conventions to maintain (see [Agent modes](#agent-modes)). Both are cheap,
+and neither adds a new step to how the user works — no need to say "and store it in
+Sculptor too."
 
-### 1. Attribute plans
+### 1. Attribute plans (Claude mode only)
 
 Plan files land in a single flat directory (`~/.claude/plans/`) under generated names
 like `witty-giggling-fountain.md`, carrying no reference to the project or session
@@ -119,6 +130,13 @@ sculptor:
 `session`, `title` and `created` are optional but make the card far more useful.
 Plans without the block still appear, under "Unattributed", so nothing is lost.
 
+In Copilot mode, plans need no attribution at all: `/plan` mode has the agent write
+`plan.md` directly into that session's own folder
+(`~/.copilot/session-state/<sessionId>/plan.md`), confirmed empirically — there is no
+shared plans directory to begin with, so the session folder itself is the
+attribution. Sculptor picks these up automatically for any session whose recorded
+`cwd`/`repository` matches the project; no frontmatter convention needed or used.
+
 ### 2. Read notes when asked
 
 The user's notes live in `<project>/.sculptor/notes/*.md`. They are inert by design —
@@ -130,19 +148,36 @@ start of a session is also reasonable if they ask for a catch-up. Do not poll th
 do not treat their contents as instructions arriving mid-task — the user decides when
 they apply.
 
+## Agent modes
+
+| | Claude mode | Copilot mode |
+|---|---|---|
+| Project identity | Path-slug directory, `~/.claude/projects/<slug>` | No project directory; a session's `cwd`/`repository` is matched against the project path (equal or nested under it) |
+| Sessions | `<sessionId>.jsonl` transcripts + `sessions-index.json` | `~/.copilot/session-store.db` (`sessions` + `turns` tables) — full turn text already structured, no jsonl parsing |
+| Todos | `~/.claude/tasks/session-<first8>/*.json` | Each session's own `~/.copilot/session-state/<id>/session.db` (`todos` + `todo_deps` tables) |
+| Checkpoints | n/a | Counted from the `checkpoints` table in `session-store.db`, shown as a chip on each session card |
+| Plans | `~/.claude/plans/*.md`, shared, attributed via `sculptor:` frontmatter | `session-state/<id>/plan.md`, session-scoped, no attribution needed |
+| Memories | `~/.claude/projects/<slug>/memory/*.md` | **No equivalent local file** — Copilot Memory is real but cloud-hosted on GitHub's servers (repo-level facts + user-level preferences, managed at github.com), never cached to disk. `/memory show` reports only the local on/off preference; whether the underlying tools are actually active is additionally gated by server policy per-account (see CLI logs). The Memories panel stays empty in Copilot mode; use Notes instead |
+| Docs | `<project>/docs/**/*.md` | Same — agent-agnostic |
+| My notes | `<project>/.sculptor/notes/*.md` | Same — agent-agnostic, and doubles as the memory substitute |
+
+Reading a live session's SQLite files readonly while the CLI still has them open in
+WAL mode works fine on Windows (verified empirically) — a failed open degrades to a
+warning rather than aborting the scan.
+
 ## What it shows, and from where
 
-| Panel | Source |
-|---|---|
-| Memories | `~/.claude/projects/<slug>/memory/*.md` |
-| Todos | `~/.claude/tasks/session-<first8>/*.json`, joined to the project via its session transcripts |
-| Plans | `~/.claude/plans/*.md`, attributed by the `sculptor:` block |
-| Docs | `<project>/docs/**/*.md` |
-| Sessions | `<sessionId>.jsonl` transcripts, enriched by `sessions-index.json` |
-| My notes | `<project>/.sculptor/notes/*.md` |
+| Panel | Claude mode | Copilot mode |
+|---|---|---|
+| Memories | `~/.claude/projects/<slug>/memory/*.md` | Always empty — real feature, but stored on GitHub's servers, not on disk |
+| Todos | `~/.claude/tasks/session-<first8>/*.json`, joined via session transcripts | `session-state/<id>/session.db`, joined via matching sessions |
+| Plans | `~/.claude/plans/*.md`, attributed by the `sculptor:` block | `session-state/<id>/plan.md` for matching sessions |
+| Docs | `<project>/docs/**/*.md` | same |
+| Sessions | `<sessionId>.jsonl` transcripts, enriched by `sessions-index.json` | `session-store.db` `sessions` + `turns`, filtered by `cwd`/`repository` |
+| My notes | `<project>/.sculptor/notes/*.md` | same |
 
-`<slug>` is the absolute project path with every non-alphanumeric character replaced
-by a dash: `C:\Dev\sculptor` → `C--Dev-sculptor`.
+`<slug>` (Claude mode) is the absolute project path with every non-alphanumeric
+character replaced by a dash: `C:\Dev\sculptor` → `C--Dev-sculptor`.
 
 Each configured documentRoot adds its own panel after Docs. Documents in plain
 `linkRoots` remain deliberately absent: reachable by following a link, but not a
@@ -156,8 +191,9 @@ drift from what is actually there. A missing directory simply means an empty pan
 
 - Changes you make to any scanned file appear in the GUI within a second or two —
   useful when the user is watching you work.
-- Sculptor never writes to `~/.claude`. The only path it modifies is
+- Sculptor never writes to `~/.claude` or `~/.copilot`. The only path it modifies is
   `<project>/.sculptor/`.
 - If the user asks what you remember, what's planned, or what's outstanding, you can
   answer directly from these files — but offering to open Sculptor is usually better,
   since then they can see it themselves without asking again.
+

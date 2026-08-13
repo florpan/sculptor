@@ -11,6 +11,7 @@ import { writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { allRoots, loadConfig } from "./config.ts";
+import { sessionStateDir, sessionStoreDbPath } from "./copilotPaths.ts";
 import {
   claudeHome,
   docsDir,
@@ -20,6 +21,8 @@ import {
   sculptorDir,
 } from "./paths.ts";
 import { buildLinkContext, readLinkedDocument, scan } from "./scan.ts";
+import { scanCopilot } from "./scanCopilot.ts";
+import type { State } from "./types.ts";
 
 const DEFAULT_PORT = 4600;
 const PUBLIC_DIR = join(import.meta.dir, "..", "public");
@@ -34,6 +37,11 @@ const projectPath = resolve(process.argv[2] ?? process.cwd());
 // without a restart — adding a linkRoot shouldn't cost you the server.
 let config = loadConfig(projectPath);
 const port = Number(process.env.SCULPTOR_PORT) || config.port || DEFAULT_PORT;
+
+/** Dispatch to the right scanner based on the resolved agent mode. */
+function runScan(cfg: ReturnType<typeof loadConfig>): Promise<State> {
+  return cfg.agentMode === "copilot" ? scanCopilot(projectPath, cfg) : scan(projectPath, cfg);
+}
 
 // ---------------------------------------------------------------------------
 // Change detection
@@ -50,7 +58,7 @@ let debounce: ReturnType<typeof setTimeout> | null = null;
 async function checkForChanges(): Promise<void> {
   try {
     config = loadConfig(projectPath);
-    const state = await scan(projectPath, config);
+    const state = await runScan(config);
     const signature = JSON.stringify(state, (key, value) =>
       key === "scannedAt" ? undefined : value,
     );
@@ -70,15 +78,26 @@ function scheduleCheck(): void {
 
 /** Directories worth watching. Missing ones are retried as they appear. */
 function watchTargets(): string[] {
-  return [
-    projectDir(projectPath), // memories and session transcripts
-    plansDir(),
-    join(claudeHome(), "tasks"),
+  const common = [
     notesDir(projectPath),
     docsDir(projectPath),
     sculptorDir(projectPath), // config.json
     // documentRoots are panels, so they update live like everything else.
     ...config.documentRoots.map((r) => r.dir),
+  ];
+
+  if (config.agentMode === "copilot") {
+    // session-store.db and each session's session.db/plan.md change on every
+    // turn; watching the whole session-state tree covers all of it without
+    // needing to know which session ids matter ahead of time.
+    return [...common, sessionStateDir()];
+  }
+
+  return [
+    projectDir(projectPath), // memories and session transcripts
+    plansDir(),
+    join(claudeHome(), "tasks"),
+    ...common,
   ];
   // linkRoots stay deliberately absent: they belong to other systems, can be
   // enormous, and only the individual files a link names are ever read.
@@ -164,7 +183,7 @@ const server = Bun.serve({
 
     if (url.pathname === "/api/state") {
       config = loadConfig(projectPath);
-      return json(await scan(projectPath, config));
+      return json(await runScan(config));
     }
 
     // Optional user theme: <project>/.sculptor/theme.css. Always answered with
